@@ -1,11 +1,6 @@
 # Schedule definitions for thorn TargetTracker
 
-storage: is_tracked[1]
-storage: is_active[1]
-storage: is_loc_from_surface[1]
-storage: is_opposite[1]
-storage: is_adjusted[1]
-storage: is_com_computed[1]
+storage: trackers_flags[1]
 storage: target_loc[1]
 storage: target_ids[1]
 storage: adj_fac[1]
@@ -21,7 +16,7 @@ storage: com_integrand[1]
 # Integrated quantities
 storage: target_com[1]
 
-schedule TargetTracker_ParamCheck AT ParamCheck
+schedule TargetTracker_ParamCheck AT PARAMCHECK
 {
   LANG: C
   OPTIONS: global
@@ -35,7 +30,7 @@ schedule TargetTracker_Initialization at INITIAL
 } "Initialize TargetTracker quantities"
 
 # Update parameters at recovery
-schedule TargetTracker_Recovery at CCTK_POST_RECOVER_VARIABLES
+schedule TargetTracker_Recovery at POST_RECOVER_VARIABLES
 {
   LANG: C
   OPTIONS: global
@@ -63,9 +58,16 @@ schedule TargetTracker_InitializeComFlags at BASEGRID after MultiPatch_SpatialCo
 # and checks need to go to the before/after conditions.
 ###############################################################################
 
+# Update flags from parameters (some of which are STEERABLE=ALWAYS)
+schedule UpdateFlagsFromParameters at ANALYSIS after Trigger_Check
+{
+  LANG: C
+  OPTIONS: global-early
+} "Update internal flags based on the current parameters, since they can have been steered"
+
 # Center of mass
 
-schedule TargetTracker_ComSetupIteration at ANALYSIS after Trigger_Check before TargetTracker_SetSurfaces before CarpetLib_printtimestats
+schedule TargetTracker_ComSetupIteration at ANALYSIS after UpdateFlagsFromParameters before TargetTracker_SetSurfaces before CarpetLib_printtimestats
 {
   LANG: C
   OPTIONS: global-early
@@ -97,7 +99,7 @@ schedule TargetTracker_ComDecrementCounter in TargetTracker_ComGroup after Targe
 
 # Set the tracked point coordinates (target_loc) and the surfaces
 
-schedule TargetTracker_SetSurfaces at ANALYSIS after Trigger_Check
+schedule TargetTracker_SetSurfaces at ANALYSIS after UpdateFlagsFromParameters
 {
   LANG: C
   OPTIONS: global
