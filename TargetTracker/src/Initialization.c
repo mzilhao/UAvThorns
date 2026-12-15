@@ -8,10 +8,15 @@ void OutputInfoInitOneTarget (CCTK_ARGUMENTS, CCTK_INT itarget);
 
 ///////////////////////////////////////////////////////////////////////////////
 // First initialization of one target
+// Includes some sanity initialization, even if the corresponding interface
+// ends up not being used, or is updated at the first execution pass.
 ///////////////////////////////////////////////////////////////////////////////
 void InitializeOneTarget (CCTK_ARGUMENTS, CCTK_INT itarget) {
     DECLARE_CCTK_ARGUMENTS;
     DECLARE_CCTK_PARAMETERS;
+
+    // Set initial is_tracked flag
+    is_tracked[itarget] = track[itarget];
 
     // Get the index of variables. It's not supposed to change during the simulation (I think).
     // Validity of parameters should have been checked in ParamCheck.
@@ -48,12 +53,9 @@ void InitializeOneTarget (CCTK_ARGUMENTS, CCTK_INT itarget) {
     
     // Set initial value of is_loc_from_surface flag.
     // ParamCheck prevents a wrong surface index here.
-    // TargetActivationCondition will repeat it, 
-    // but doing it once here allows to avoid triggering the change message.
     is_loc_from_surface[itarget] = loc_from_surface_mode[itarget];
     
     // Set initial value of is_com_computed flag for the center of mass calculation.
-    // TargetActivationCondition will repeat it (this avoids a spurious recovery message).
     is_com_computed[itarget] = compute_com[itarget];
 
     // Initial center of mass values
@@ -66,7 +68,7 @@ void InitializeOneTarget (CCTK_ARGUMENTS, CCTK_INT itarget) {
     target_com_z[itarget]    = is_com_computed[itarget] ? initial_z[itarget] : 0.0;
     target_com_mass[itarget] = 0.0;
     
-    // Set initial active status of the target based on the current parameters.
+    // Set initial is_active status of the target based on the current parameters.
     TargetActivationCondition(CCTK_PASS_CTOC, itarget);
     
     // Output initialization information
@@ -99,8 +101,7 @@ void OutputInfoInitOneTarget (CCTK_ARGUMENTS, CCTK_INT itarget) {
     
     // Adjustment info
     if (is_opposite[itarget]) {
-        CCTK_VINFO("Tracker %d is tracking the opposite of the target. "
-            "This takes precedence over any other adjustment parameters.", itarget);
+        CCTK_VINFO("Tracker %d is tracking the opposite of the target.", itarget);
     }
     
     if (is_adjusted[itarget]) {

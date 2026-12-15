@@ -20,7 +20,29 @@
 
 
 ///////////////////////////////////////////////////////////////////////////////
-// Initialization of flags and quantities for the center of mass calculation
+// Register the modern mask type used with AHFinderDirect
+///////////////////////////////////////////////////////////////////////////////
+
+int TargetTracker_RegisterMask(void) {
+    if (SpaceMask_GetStateBits("mask", "outside") >= 0) {
+        return 0;
+    }
+
+    if (SpaceMask_GetTypeBits("mask") != 0) {
+        CCTK_ERROR("The 'mask' type is already registered, but it has no 'outside' state.");
+    }
+
+    const char *state_list[3] = {"inside", "buffer", "outside"};
+    const CCTK_INT ierr = SpaceMask_RegisterType("mask", 3, state_list);
+    if (ierr) {
+        CCTK_WARN(0, "Failed to register the 'mask' type with SpaceMask.");
+    }
+    return 0;
+}
+
+
+///////////////////////////////////////////////////////////////////////////////
+// Initialization of common flags and quantities for the center of mass calculation
 ///////////////////////////////////////////////////////////////////////////////
 
 void TargetTracker_InitializeComFlags(CCTK_ARGUMENTS) {
@@ -31,6 +53,16 @@ void TargetTracker_InitializeComFlags(CCTK_ARGUMENTS) {
     *com_counter = 0;
     // Initialize the flag to -1 for sanity.
     *unrestricted_com_highest_index = -1;
+    // Auxiliaries for excision
+    if (excise_horizon) {
+        *excision_mask_type = SpaceMask_GetTypeBits("mask");
+        *excision_mask_outside_state =
+            SpaceMask_GetStateBits("mask", "outside");
+        if (*excision_mask_type == 0 ||
+            *excision_mask_outside_state < 0) {
+            CCTK_ERROR("Excising horizons requires a registered 'mask' type with an 'outside' state.");
+        }
+    }
 
     // -------------------------------
     // MULTIPATCH
@@ -124,10 +156,7 @@ void TargetTracker_ComSetupIteration(CCTK_ARGUMENTS) {
     DECLARE_CCTK_ARGUMENTS;
     DECLARE_CCTK_PARAMETERS;
 
-    // Update value of is_com_computed flag based on compute_com parameter (which is STEERABLE=ALWAYS)
-    for (CCTK_INT itarget = 0; itarget < nmax_targets; itarget++) {
-        is_com_computed[itarget] = compute_com[itarget];
-    }
+    // Update of is_com_computed flag done before in UpdateFlagsFromParameters()
 
     // Setup the counter and flag for this iteration
     *com_counter = 0;
@@ -188,25 +217,6 @@ void TargetTracker_ComIntegrand(CCTK_ARGUMENTS) {
     }
 
 
-    // Get the mask type and state bits if we need to excise the horizon
-
-    CCTK_INT type_bits     = -1;
-    CCTK_INT state_outside = -1;
-
-    if (excise_horizon) {
-        type_bits     = SpaceMask_GetTypeBits("mask");
-        state_outside = SpaceMask_GetStateBits("mask", "outside");
-
-        if (type_bits < 0) {
-            CCTK_ERROR("Thorn AHFinderDirect (or a similar thorn setting the mask) not activated, but excise_horizon requires it.");
-        }
-
-        if (state_outside < 0) {
-            CCTK_ERROR("Error in obtaining the 'outside' state bits of the mask from SpaceMask.");
-        }
-    }
-
-
     // Volume element: with multipatch we need to multiply by the volume form,
     // else just use the standard Cartesian one
 
@@ -238,27 +248,27 @@ void TargetTracker_ComIntegrand(CCTK_ARGUMENTS) {
     }
 
     /*
-    * Compute the integrands
-    *
-    * These loops cover the interior of the local box, i.e. they are the C-translation
-    * (0-based, half-open) of the Fortran loop
-    *     do k = 1+cctk_nghostzones(3), cctk_lsh(3)-cctk_nghostzones(3)
-    * (1-based, inclusive, covering C indices [nghostzones, lsh-nghostzones-1]).
-    * This includes the grid layer exactly on a symmetry plane (e.g. z=0 for a bitant box),
-    * which the reduction weights with 1/2 — necessary for the correct symmetry-normalized
-    * integrals.
-    *
-    * Note that these loops will also exclude at least one layer of points on the physical boundary
-    * (see https://lists.einsteintoolkit.org/pipermail/users/2024-September/009465.html),
-    * but as of now we choose to live with that.
-    *
-    *
-    * The integrands are zeroed outside/inside spheres (i.e. inside a shell if both are set) as
-    *      com_compute_outside_radius < r <= com_compute_inside_radius
-    * with the (<=, <) conventions of VolumeIntegrals_GRMHD.
-    * The spheres are centered at the (previous) location of the tracker, the point being
-    * to be able to feed a new center of mass to the tracker.
-    */
+     * Compute the integrands
+     *
+     * These loops cover the interior of the local box, i.e. they are the C-translation
+     * (0-based, half-open) of the Fortran loop
+     *     do k = 1+cctk_nghostzones(3), cctk_lsh(3)-cctk_nghostzones(3)
+     * (1-based, inclusive, covering C indices [nghostzones, lsh-nghostzones-1]).
+     * This includes the grid layer exactly on a symmetry plane (e.g. z=0 for a bitant box),
+     * which the reduction weights with 1/2 — necessary for the correct symmetry-normalized
+     * integrals.
+     *
+     * Note that these loops will also exclude at least one layer of points on the physical boundary
+     * (see https://lists.einsteintoolkit.org/pipermail/users/2024-September/009465.html),
+     * but as of now we choose to live with that.
+     *
+     *
+     * The integrands are zeroed outside/inside spheres (i.e. inside a shell if both are set) as
+     *      com_compute_outside_radius < r <= com_compute_inside_radius
+     * with the (<=, <) conventions of VolumeIntegrals_GRMHD.
+     * The spheres are centered at the (previous) location of the tracker, the point being
+     * to be able to feed a new center of mass to the tracker.
+     */
 
     const CCTK_REAL x_c   = target_loc_x[itarget];
     const CCTK_REAL y_c   = target_loc_y[itarget];
@@ -277,10 +287,15 @@ void TargetTracker_ComIntegrand(CCTK_ARGUMENTS) {
         // ----- Excision -----
         // Checking if inside the horizon, if asking for it to be excised
         // No need to compute the rest if inside the horizon
+        // The mask type and state are set in TargetTracker_InitializeComFlags
 
         int docalc = 1;
         if (excise_horizon) {
-            docalc = SpaceMask_CheckState(space_mask, ind, "mask", "outside");
+            docalc = SpaceMask_CheckStateBits(
+                space_mask,
+                ind,
+                *excision_mask_type,
+                *excision_mask_outside_state);
         }
 
         // ----- Volume restriction -----

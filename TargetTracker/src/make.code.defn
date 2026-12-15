@@ -3,6 +3,7 @@
 # Source files in this directory
 SRCS =  TargetTracker.c  \
         TargetTracker_Com.c \
+        TargetTracker_updates.c \
         Initialization.c \
         ParamCheck.c
 
