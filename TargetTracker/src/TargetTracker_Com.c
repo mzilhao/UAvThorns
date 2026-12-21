@@ -20,7 +20,7 @@
 
 
 ///////////////////////////////////////////////////////////////////////////////
-// Initialization of flags and quantities for the center of mass calculation
+// Initialization of common flags and quantities for the center of mass calculation
 ///////////////////////////////////////////////////////////////////////////////
 
 void TargetTracker_InitializeComFlags(CCTK_ARGUMENTS) {
@@ -124,10 +124,7 @@ void TargetTracker_ComSetupIteration(CCTK_ARGUMENTS) {
     DECLARE_CCTK_ARGUMENTS;
     DECLARE_CCTK_PARAMETERS;
 
-    // Update value of is_com_computed flag based on compute_com parameter (which is STEERABLE=ALWAYS)
-    for (CCTK_INT itarget = 0; itarget < nmax_targets; itarget++) {
-        is_com_computed[itarget] = compute_com[itarget];
-    }
+    // Update of is_com_computed flag done before in UpdateFlagsFromParameters()
 
     // Setup the counter and flag for this iteration
     *com_counter = 0;
@@ -238,27 +235,27 @@ void TargetTracker_ComIntegrand(CCTK_ARGUMENTS) {
     }
 
     /*
-    * Compute the integrands
-    *
-    * These loops cover the interior of the local box, i.e. they are the C-translation
-    * (0-based, half-open) of the Fortran loop
-    *     do k = 1+cctk_nghostzones(3), cctk_lsh(3)-cctk_nghostzones(3)
-    * (1-based, inclusive, covering C indices [nghostzones, lsh-nghostzones-1]).
-    * This includes the grid layer exactly on a symmetry plane (e.g. z=0 for a bitant box),
-    * which the reduction weights with 1/2 — necessary for the correct symmetry-normalized
-    * integrals.
-    *
-    * Note that these loops will also exclude at least one layer of points on the physical boundary
-    * (see https://lists.einsteintoolkit.org/pipermail/users/2024-September/009465.html),
-    * but as of now we choose to live with that.
-    *
-    *
-    * The integrands are zeroed outside/inside spheres (i.e. inside a shell if both are set) as
-    *      com_compute_outside_radius < r <= com_compute_inside_radius
-    * with the (<=, <) conventions of VolumeIntegrals_GRMHD.
-    * The spheres are centered at the (previous) location of the tracker, the point being
-    * to be able to feed a new center of mass to the tracker.
-    */
+     * Compute the integrands
+     *
+     * These loops cover the interior of the local box, i.e. they are the C-translation
+     * (0-based, half-open) of the Fortran loop
+     *     do k = 1+cctk_nghostzones(3), cctk_lsh(3)-cctk_nghostzones(3)
+     * (1-based, inclusive, covering C indices [nghostzones, lsh-nghostzones-1]).
+     * This includes the grid layer exactly on a symmetry plane (e.g. z=0 for a bitant box),
+     * which the reduction weights with 1/2 — necessary for the correct symmetry-normalized
+     * integrals.
+     *
+     * Note that these loops will also exclude at least one layer of points on the physical boundary
+     * (see https://lists.einsteintoolkit.org/pipermail/users/2024-September/009465.html),
+     * but as of now we choose to live with that.
+     *
+     *
+     * The integrands are zeroed outside/inside spheres (i.e. inside a shell if both are set) as
+     *      com_compute_outside_radius < r <= com_compute_inside_radius
+     * with the (<=, <) conventions of VolumeIntegrals_GRMHD.
+     * The spheres are centered at the (previous) location of the tracker, the point being
+     * to be able to feed a new center of mass to the tracker.
+     */
 
     const CCTK_REAL x_c   = target_loc_x[itarget];
     const CCTK_REAL y_c   = target_loc_y[itarget];

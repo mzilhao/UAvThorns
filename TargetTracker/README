@@ -67,12 +67,14 @@ scalar(s), for cases not covered by a suitable grid scalar (e.g. when
 tracking the mirror of a puncture in a symmetry run):
 
   - `track_opposite[i] = yes`: track the opposite of the target
-    (loc = -target). This takes precedence over the next method.
+    (loc = -target).
 
   - `tracker_adjust[i] = yes` with `tracker_x/y/z_adjust_factor[i]`
     and `tracker_x/y/z_adjust_origin[i]`: apply an affine adjustment
     loc = factor * target + origin, for each direction independently.
-    A fixed dimension (empty target name) is not adjusted.
+    
+These don't apply to fixed targets, or to targets in 'surface to tracker' mode.
+They are mutually exclusive. If one is dynamically activated, the other is deactivated.
 
 
 Self-contained center of mass
@@ -157,20 +159,36 @@ at runtime (e.g. with the `Trigger` thorn):
   - `compute_com[i]`: whether to compute the center of mass for target i
   - `verbose`: whether to print information about the tracking and CoM computation
 
-Internal flags are set accordingly, so that their values can be recovered
-from checkpoints. If the recovered value conflicts with the parameter file, the internal value is used and a warning is printed.
+Internal flags are set accordingly, so that their values can be recovered from checkpoints. 
+If the recovered value conflicts with the parameter file, the internal value is used and a warning is printed.
 Use `force_params_at_recovery[i] = yes` to override this behavior for target i.
 
 Other parameters are STEERABLE=RECOVER and taken from the parameter file at recovery.
-See `param.ccl` and `src/Initialize.c` for details.
+See `param.ccl` and `src/Initialization.c` for details.
 
-> WARNING: It seems that commenting a parameter at recovery will keep the value from the checkpoint (e.g. for stop_tracking_after_time).
+> WARNING: It seems that commenting a parameter in the recovery parameter file
+> will not use the default value, but will take the value from the checkpoint
+> (e.g. for `stop_tracking_after_time`).
 > This is Cactus behavior, not this thorn.
+
+> NOTE: For now, by design, updates of flags based on the parameters are done
+> _only_ at the respective iteration, given the `every` parameters.
+> (This could be changed later, or made a parameter.)
+> Flag updates are combined in one wrapper and run when either `track_every`
+> or `com_every` is due. Tracking and CoM computation remain potentially
+> independent; if this causes unwanted coupling later, the wrapper can be split.
+> The CoM still relies on the tracker location, which is only updated in
+> `TargetTracker_SetSurfaces`, so this doesn't get rid of the one-pass lag.
 
 Schedule placement
 ------------------
 
 The thorn runs at ANALYSIS so that it can run after `Trigger_Check`.
+The first routine checks if internal flags need to be updated, in case 
+some of the `STEERABLE=ALWAYS` parameters have changed. As of writing, 
+the update is done, for each target, only at iterations coinciding with
+either `track_every` or `com_every`.
+
 The center of mass group is scheduled as `global-early`, and therefore runs
 before the tracking: the grid scalars it produces can be tracked in the same
 pass (by this thorn or others). Note the one-pass lag for a *self-tracking*
@@ -185,10 +203,10 @@ schedule.ccl of both thorns). In particular, `AHFinderDirect_maybe_do_masks` is
 not scheduled `global-early`, so it does not necessarily run before this group
 at ANALYSIS.
 
-Other schedule locations: `ParamCheck` (parameter checks), `INITIAL`
-and `CCTK_POST_RECOVER_VARIABLES` (initialization, recovery),
-`CCTK_INITIAL`/`CCTK_POST_RECOVER_VARIABLES` (counter safety),
-`BASEGRID` (flags for the CoM: multipatch detection, symmetry factors).
+Other schedule locations: `PARAMCHECK` (parameter checks),
+`INITIAL` and `POST_RECOVER_VARIABLES` (initialization, recovery),
+`BASEGRID` (counter safety and flags for the CoM: 
+multipatch detection, symmetry factors).
 
 **TODO/IN PROGRESS:**
 Management of `sf_active` and `sf_valid` flags, and possible modifications
